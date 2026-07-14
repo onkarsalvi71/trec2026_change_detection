@@ -18,6 +18,10 @@ for the exact schema.
 
 **Submission deadline: July 26 (AoE), via Evalbase.** Topics were released May 15.
 
+See [`docs/problem-statement.md`](docs/problem-statement.md) for the full
+task writeup and [`docs/baseline.md`](docs/baseline.md) for how the official
+BM25 example client works and where it falls short.
+
 ## How this repo is wired up
 
 We depend on the official
