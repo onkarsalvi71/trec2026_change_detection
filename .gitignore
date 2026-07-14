@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Local JDK (downloaded, not vendored)
+.jdk/
+
+# RAGTIME1 dataset and derived DB (large, fetched via setup)
+data/eng-docs.jsonl
+docs.db
+
+# Server runtime state
+logs/
+settings.toml
+
+# PyTerrier index / run artifacts
+*.index/
+foo.index/
+*.jsonl
+!data/dev-topics.jsonl
+!data/dev-topics-all-docs.jsonl

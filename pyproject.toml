@@ -1,0 +1,12 @@
+[project]
+name = "trec2026-change-detection"
+version = "0.1.0"
+description = "TREC 2026 Change Detection track submission"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "cdet-api",
+]
+
+[tool.uv.sources]
+cdet-api = { git = "https://github.com/trec-changedet/cdet-api" }
