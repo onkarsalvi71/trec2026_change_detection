@@ -34,8 +34,16 @@ a git dependency, see `pyproject.toml`) rather than vendoring it. It provides:
 - `cdet_api.examples.example_client` — a baseline system (BM25 via PyTerrier,
   reindexed fresh each day, top-20 docs per question)
 
-Our own ranking system should be built as a client against this local server,
-following the pattern in `example_client.py`.
+Our own ranking system (`ranker/`) is built the same way: a client against
+this local server, following the pattern in `example_client.py`. It's a
+hybrid BM25 (local term frequency, global cumulative idf) + dense
+(model2vec static embeddings) retriever, fused via reciprocal rank fusion,
+with per-question relevance gating and a cross-day per-topic memory for
+novelty scoring (so a static, already-reported story doesn't get re-surfaced
+every day it happens to still be mentioned). No PyTerrier/JVM dependency —
+that's only used by the reference baseline. See the module docstrings in
+`ranker/` and the comments in `ranker/config.py` (gate thresholds, known
+limitations) for details.
 
 ### Why a local JDK
 
@@ -65,10 +73,13 @@ scripts/run_server.sh          # starts the local API server on :8000
 
 In another:
 ```bash
-scripts/run_baseline.sh        # runs the BM25 example client over dev-topics.jsonl
+scripts/run_baseline.sh        # runs the official BM25 example client over dev-topics.jsonl
+scripts/run_ranker.sh          # runs our own hybrid ranker over dev-topics.jsonl
 ```
 
-This produces `my-run.json`, a well-formed run file, in the repo root.
+Both produce a run file (`my-run.json` / `hybrid-v1.jsonl`) in the repo root.
+Unlike the baseline (reports every topic on every day), the ranker should
+show real gaps — most topic/days should have no reported results at all.
 
 The server API key for local use is the toolkit's default, `abc123`
 (see upstream README — only relevant if you host the server beyond localhost).
