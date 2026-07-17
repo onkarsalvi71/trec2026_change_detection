@@ -21,6 +21,7 @@ foo.index/
 *.jsonl
 !data/dev-topics.jsonl
 !data/dev-topics-all-docs.jsonl
+my-run.json
 
 # ranker/ embedding cache, bm25/memory checkpoints (rebuilt deterministically)
 .ranker_cache/
