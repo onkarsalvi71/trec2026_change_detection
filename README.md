@@ -19,8 +19,10 @@ for the exact schema.
 **Submission deadline: July 26 (AoE), via Evalbase.** Topics were released May 15.
 
 See [`docs/problem-statement.md`](docs/problem-statement.md) for the full
-task writeup and [`docs/baseline.md`](docs/baseline.md) for how the official
-BM25 example client works and where it falls short.
+task writeup, [`docs/baseline.md`](docs/baseline.md) for how the official
+BM25 example client works and where it falls short, and
+[`docs/implementation.md`](docs/implementation.md) for how our own `ranker/`
+system works and what we learned building it.
 
 ## How this repo is wired up
 
