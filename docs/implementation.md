@@ -225,12 +225,14 @@ gold cells and is unambiguous.
 
 ## What's still open
 
-- Real calibration of the gate against the eval harness — the clear next
-  step (recall is 1.1%; huge headroom before over-reporting is even a risk,
-  since 345 gold cells is a tiny fraction of ~26,000 possible
-  question-days).
-- Decouple/soften the novelty-memory suppression that silences the system
-  after ~day 270.
+- ~~Real calibration of the gate~~ / ~~decouple novelty suppression~~ —
+  **diagnosis complete, see [`recall-diagnosis.md`](recall-diagnosis.md)**:
+  controlled variant runs + a full offline gate-frontier sweep confirmed
+  novelty-as-gate-multiplier as the root cause (1.1% → 85.1% recall from
+  decoupling alone; retrieval ceiling is 100% so ranking is not a
+  problem). Recommended fix: remove novelty from the gate (repurpose for
+  ordering), gates 24/0.55 primary with 18/0.55 as a recall-heavy hedge
+  run. Fix not yet applied.
 - Formal graded (0/1/5/10) metrics — the harness uses a binary proxy; good
   enough for relative decisions, not a substitute for the official metric.
 - New-question proposal and the LLM-judging tier remain deferred — and are
