@@ -41,13 +41,16 @@ latency self-test rather than trusting an estimate.
 
 ## Architecture
 
-**Entity signal** (`ranker/entities.py`, spaCy `en_core_web_sm`, no LLM):
-extract entities from each question's text once at startup (its "node
-set"), and from topic label+narrative (topic-level node set). At scoring
-time, extract entities from candidate doc text and check overlap via
-pragmatic string/token matching (documented as approximate, not real
-coreference resolution). This is a pre-filter for what reaches the LLM,
-not a scoring change.
+**Entity signal — under reconsideration, see "Alternatives considered"
+below.** The original design (kept here for reference, not yet ruled out):
+`ranker/entities.py`, spaCy `en_core_web_sm`, no LLM — extract entities
+from each question's text once at startup (its "node set"), and from topic
+label+narrative (topic-level node set). At scoring time, extract entities
+from candidate doc text and check overlap via pragmatic string/token
+matching (documented as approximate, not real coreference resolution).
+This is a pre-filter for what reaches the LLM, not a scoring change. A
+zero-shot NLI cross-encoder is currently being evaluated as a replacement
+— see below for why and current status.
 
 **Ollama transport** (`ranker/llm.py`): one thin client,
 `generate_structured(messages, schema) -> dict | None`, POSTing to
@@ -107,6 +110,127 @@ proposed questions — no parallel scoring path). After the main loop:
    `signals` before `rank_questions` runs (same-day reporting, no lag).
 
 A hard `MAX_PROPOSED_QUESTIONS_PER_TOPIC` cap backstops runaway minting.
+
+## Alternatives considered for the entity signal (in progress)
+
+The spaCy-NER-based entity matching above has a real weakness: name-variant
+normalization ("Macron" / "Emmanuel Macron" / "the French president") isn't
+solved by NER alone, and — more importantly — NER-based overlap doesn't
+actually address the core problem the entity signal exists to solve: BM25
+and dense similarity both struggle to distinguish "this entity is the
+central subject of this document" from "this entity is merely mentioned,"
+which is exactly the failure mode documented in `implementation.md`. Plain
+string-overlap entity matching doesn't fix that distinction either — it
+just confirms the entity is *present*, not that it's *central*.
+
+Brainstormed alternatives:
+
+- **Bi-encoder similarity** (e.g. reusing/extending the existing model2vec
+  dense signal): rejected as largely redundant with what `ranker/scoring.py`
+  already computes (`dense_scores`) — same class of signal, same
+  presence-vs-centrality blind spot, unless paired with actual entity-span
+  extraction first (which still needs NER/chunking).
+- **Cross-encoder reranking**: promising as either an entity-signal
+  replacement or a cheap middle tier between retrieval and the LLM judge.
+  Cross-encoders jointly attend over (query, passage) pairs rather than
+  compressing each independently, so they're structurally better suited to
+  "is X central here" than a bi-encoder. Cost is a non-issue since it'd
+  only run on the existing small shortlist, not the daily corpus.
+- **SetFit-style few-shot multilabel classifier**: initially attractive
+  because `problem-statement.md` confirms every question — dev or real —
+  ships 1-2 example relevant documents, so real (if sparse) supervision is
+  available, and SetFit's multilabel head solves the N×M inference-cost
+  worry (one embedding per doc, cheap multi-output head on top, not N×M
+  encoder passes). Real risks: only 2 positives per question with zero
+  explicit negatives risks overfitting to superficial features of those 2
+  examples; the full SetFit library's contrastive fine-tuning assumes a
+  fine-tunable encoder, and our embedding model (`model2vec`) is a static,
+  non-parametric embedding — compatibility unconfirmed. A lighter version
+  (plain sklearn multilabel logistic regression on top of existing
+  model2vec embeddings, skipping the SetFit library and its dependency
+  footprint entirely) would get the same conceptual benefit with less new
+  dependency risk this close to the deadline.
+- **Zero-shot NLI cross-encoder — tested, does not work as hoped.**
+  Evaluated `cross-encoder/nli-deberta-v3-xsmall` and
+  `cross-encoder/nli-deberta-v3-base` (see
+  [cross-encoder/nli-deberta-v3-base](https://huggingface.co/cross-encoder/nli-deberta-v3-base))
+  framing the check as entailment — premise = document text, hypothesis =
+  "This article is primarily about Emmanuel Macron." — against three
+  groups built from real data: 19 known-relevant `cd2026_001` "Who is
+  Emmanuel Macron?" rel_docs (CENTRAL), the 2 documents on the control day
+  2021-08-01 that mention Macron only in passing re: COVID policy
+  (BACKGROUND — a genuine gray-zone case, not a fabricated one), and 3
+  clearly unrelated 2021-08-01 documents with no Macron mention
+  (IRRELEVANT).
+
+  **Result: no usable separation.** Entailment probabilities were
+  uniformly near zero across all three groups (xsmall: CENTRAL avg 0.023,
+  BACKGROUND avg 0.004, IRRELEVANT avg 0.020 — individual CENTRAL scores
+  ranged 0.003-0.063, overlapping IRRELEVANT's 0.005-0.036 almost
+  entirely; base: CENTRAL avg 0.010, BACKGROUND avg 0.000, IRRELEVANT avg
+  0.001, similarly compressed). Initially suspected this was a
+  premise-length artifact (these models are typically trained on
+  single-sentence pairs, not 2000-char documents), so re-ran with much
+  shorter, cleaner premises (first few non-boilerplate lines only, ~200-300
+  chars) on a subset — this ruled the length hypothesis out: headlines
+  that literally state "Macron fears losing majority as support for
+  rivals grows..." and "EMMANUEL MACRON could be in danger" still scored
+  0.007 and 0.095 respectively, barely distinguishable from IRRELEVANT
+  docs scoring 0.000-0.001.
+
+  **Likely root cause**: classic NLI entailment ("premise logically implies
+  hypothesis") isn't the right relation for "is this article topically
+  about X" — a headline mentioning Macron doesn't strictly *entail* the
+  abstract meta-claim "this article is primarily about Macron" in the
+  textbook entailment sense these models are trained on, even though a
+  human reader would obviously say yes. The near-zero scores suggest most
+  probability mass lands on "neutral," not "entailment," regardless of
+  input. **This approach is not being pursued further as designed.** A
+  natural next experiment, not yet tried: cross-encoders trained for
+  *relevance* rather than *entailment* (e.g. `cross-encoder/ms-marco-*`,
+  trained on MS MARCO query-passage relevance) — closer in kind to what we
+  actually need, since "does this passage relate to this query" is a much
+  closer match than strict logical entailment. Real academic
+  entity-salience datasets remain available for a from-scratch trained
+  approach if needed (NYT-Salience, WN-Salience, SEL-Wikinews — see
+  [Scalable Detection of Salient Entities in News Articles](https://arxiv.org/abs/2405.20461),
+  [Leveraging Contextual Information for Effective Entity Salience Detection](https://arxiv.org/abs/2309.07990)).
+  Latency, for reference (M1, real 2000-char premises, batch of 24):
+  xsmall ~428ms/doc, base ~1041ms/doc — both fast enough for a bounded
+  shortlist, so latency was never the blocker here, quality was.
+
+**Negative-sampling strategy, for if the zero-shot route doesn't test well
+enough and a trained classifier is still needed** — in priority order,
+free/no-lookahead-safest first:
+1. **Cross-question, same-topic negatives** (highest value): e.g. for
+   "Who is Emmanuel Macron?", use `cd2026_001`'s *other* questions' rel_docs
+   (Le Pen, campaign promises, ...) as negatives. Genuinely hard negatives
+   — same topic/window, adjacent-but-off-target — directly targeting the
+   confounder we care about. Free (already in the topics file), no
+   lookahead concern (all topics' data is given upfront like the questions
+   themselves).
+2. **Cross-topic negatives**: rel_docs from unrelated topics. Easier,
+   still free, same no-lookahead status as #1.
+3. **Random corpus background sampling** — flagged as a genuine open
+   question, not assumed safe by default: `GlobalBM25Stats` deliberately
+   builds IDF incrementally, day by day, specifically to avoid any hint of
+   lookahead, even for "just corpus statistics." Pre-training a classifier
+   before day 1 using negatives sampled from anywhere across the full
+   corpus (including calendar days "in the future" relative to early days
+   in the run) is arguably fine — generic unrelated text doesn't leak
+   anything about a *specific* tracked story — but this should be a
+   deliberate decision, not a default, given how carefully the rest of the
+   system was built to avoid exactly this category of subtlety.
+4. **LLM-assisted labeling of real candidate docs** (preferred over
+   LLM-*generated* synthetic text): take real documents that mention the
+   entity per a cheap BM25 pre-filter but aren't official rel_docs, and
+   have Ollama confirm/label them as "background mention, not central" —
+   same bounded-shortlist pattern as the novelty judge. Real full
+   LLM-generated synthetic articles risk a domain-shift problem (RAGTIME1
+   has real journalistic structure/sourcing that generated text won't
+   perfectly match — the classifier could end up learning "real vs.
+   generated text" instead of "relevant vs. not"), so labeling real text
+   is preferred over generating fake text if LLM assistance is used at all.
 
 ## Files
 
