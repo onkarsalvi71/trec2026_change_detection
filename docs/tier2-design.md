@@ -199,6 +199,55 @@ Brainstormed alternatives:
   xsmall ~428ms/doc, base ~1041ms/doc — both fast enough for a bounded
   shortlist, so latency was never the blocker here, quality was.
 
+- **SetFit (generic cross-entity classifier) — tested, also failed, but
+  with a diagnosable cause.** Trained `SetFitModel` on
+  `sentence-transformers/paraphrase-MiniLM-L3-v2` with 20 hand-written
+  synthetic examples (10 positive, 10 negative), each formatted as a single
+  text input `"Query: {question}\nPassage: {passage}"`, covering 10
+  diverse questions/entities (Musk, Zelensky, Xi Jinping, Jerome Powell,
+  Boeing 737 Max, Amazon antitrust, etc.) — deliberately **not**
+  Macron/French-election-related, to test whether the general "centrally
+  about X vs. passing mention" distinction generalizes to an unseen
+  domain. Training took 33.4s (cheap, as hoped). Evaluated zero-shot on
+  the same held-out CENTRAL/BACKGROUND/IRRELEVANT groups as the NLI test,
+  using `"Who is Emmanuel Macron?"` as the query — question-level, not
+  topic-level (see note below on why that's the right granularity).
+
+  **Result: no separation, in fact inverted.** CENTRAL avg
+  p(relevant)=0.597 (range 0.41-0.714), BACKGROUND avg=0.662 (range
+  0.596-0.728, *higher* than CENTRAL), IRRELEVANT avg=0.617 (range
+  0.442-0.726). All three groups cluster in the same 0.5-0.7 band with
+  heavy overlap — the model isn't discriminating at all, and if anything
+  called the genuine background-mention docs *more* relevant than the
+  real central ones.
+
+  **Diagnosed cause, not just "didn't work"**: SetFit's contrastive
+  training objective pulls same-label examples together in embedding
+  space and pushes different-label examples apart. That only makes sense
+  when same-label examples are actually semantically similar to each
+  other — e.g. standard SetFit use cases like "sports" vs. "politics" vs.
+  "tech," where every "sports" example genuinely resembles every other
+  "sports" example. Here, the positive class was "centrally about
+  {arbitrary entity}" across 10 completely unrelated entities/topics — a
+  Musk article and a Zelensky article share label=1 but have essentially
+  nothing in common topically, so there's no coherent region of embedding
+  space for the contrastive loss to pull them toward. **This is a
+  relational (query, passage) → label task, not a single-passage
+  categorical one, and single-text SetFit's mechanism is a poor fit for
+  it** — the same underlying issue (mismatched task shape, not "the model
+  is bad") that likely also explains part of the NLI cross-encoder
+  failure above, though for a different mechanical reason.
+
+  **Natural next experiment, not yet tried, and architecturally sound**:
+  a *topic/question-specific* classifier — train separately per topic
+  using that topic's own provided rel_docs as positives (all genuinely
+  similar to each other, since they're all about the same real story) and
+  cross-question/cross-topic negatives (see below) as negatives. This
+  matches SetFit's actual mechanism (same-label ⇒ genuinely similar)
+  instead of fighting it, and is exactly the design already scoped in the
+  negative-sampling section below — it just hasn't been tested yet. Not
+  run in this pass; flagged as the next concrete step.
+
 **Negative-sampling strategy, for if the zero-shot route doesn't test well
 enough and a trained classifier is still needed** — in priority order,
 free/no-lookahead-safest first:
