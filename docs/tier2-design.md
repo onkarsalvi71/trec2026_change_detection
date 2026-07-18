@@ -1,8 +1,16 @@
 # Tier 2 design: entity signal + local-LLM novelty judging + new-question proposal
 
-**Status: design only, not yet implemented.** This documents a proposed
-extension to the working v1 system (see [`implementation.md`](implementation.md))
-for whenever we pick it up. Nothing here has been built or tested.
+**Status: design only, and now DEPRIORITIZED.** This documents a proposed
+extension to the working v1 system (see [`implementation.md`](implementation.md)).
+The eval harness (added after this doc was written) measured v1 at **1.1%
+doc recall with 100% of misses being gating misses and 0 ranking misses** —
+i.e. v1's problem is *coverage/recall*, not the *precision* ("central vs.
+passing mention") that this entire tier targets. See the "Measured v1
+baseline" section in `implementation.md`. Fixing the gate / novelty
+suppression comes first; this precision-oriented work (entity signal, LLM
+novelty judge, new-question proposal) is on hold until recall is addressed,
+and a precision filter would currently make recall *worse*. Kept for
+reference and for later, once recall is fixed.
 
 ## Context
 

@@ -170,16 +170,69 @@ for our own code and because the pure-Python BM25 gives direct control over
 the global-IDF design (see Architecture above), which PyTerrier's per-day
 index rebuild in the baseline doesn't support.
 
+### Measured v1 baseline (eval harness) — the number that redirects everything
+
+We finally built the eval harness (`ranker/eval.py` + `ranker/offline_run.py`,
+scored against `dev-topics-all-docs.jsonl`'s known-relevant docs; see
+"limits" caveat below) and measured v1 over the full 1093-day run. The
+result overturned the working assumption behind the whole Tier 2 direction:
+
+```
+DOC RECALL@100:   4/377  = 1.1%   (identical at @20 -- the few hits rank high)
+MISSES:           373 gating (day/qid never reported),  0 ranking
+QUESTION RECALL:  4/345 gold (tid,qid,day) cells reported = 1.2%
+VOLUME:           23 topic-days, 42 qid-days, 4200 docs -- ALL within the
+                  first ~270 days; v1 reports NOTHING for the remaining ~820
+                  days, though relevant content exists through day 1062.
+AP@100 0.0068, nDCG@100 0.0080  (deflated by incomplete judgments; relative only)
+```
+
+**The problem is entirely gating/recall, not ranking/precision.** Every
+single miss is a gating miss — a day/question we never reported. When v1
+*does* report a question, the relevant doc is in the top-100 every time (0
+ranking misses, and recall@20 == recall@100, so they even rank in the top
+20). Within-question ranking is not the bottleneck; *coverage* is. We are
+staying silent on ~99% of the (question, day) cells where known-relevant
+content actually exists.
+
+**Root cause is almost certainly the novelty/memory suppression.** v1 goes
+completely silent after ~day 270 — the exact signature of the
+`novelty_factor` multiplier (which scales `relevance_score` down as
+`TopicMemory` fills) driving every question below the gate once enough has
+been reported. This is the same mechanism as the documented memory-poisoning
+bug, but the eval shows its full-run impact is catastrophic, not marginal:
+it doesn't just deflate novelty for a few questions, it shuts the whole
+system off for three-quarters of the collection.
+
+**Strategic consequence — the entity-signal / reranker direction was aimed
+at the wrong axis.** Zero-shot NLI, SetFit, spaCy entity matching (see
+`tier2-design.md`) all target *precision* ("is this doc central vs. a
+passing mention"). But v1 has a >98% *recall* deficit and perfect measured
+ranking precision on what it does surface — a precision filter would make
+things strictly worse. That work is deprioritized. The immediate,
+high-leverage work is fixing the gate: decouple novelty from the report
+decision (use it for ranking/dedup, not as a gate multiplier), recalibrate
+`BM25_SCORE_GATE`/`DENSE_COS_GATE` (set from a 2-day spot check, never
+swept), and cap/decay memory — now measurable via the harness with
+`--compare` against `v1-full.jsonl`.
+
+Caveat carried in the harness's own output: ground truth is binary and
+incomplete (dev-development rel_docs, not exhaustive graded judgments), so
+recall is a fair lower-bound/relative measure but AP/nDCG absolute values
+are deflated. The "0 ranking misses" claim rests on only the ~4 reported
+gold cells — a small sample — whereas the gating finding rests on all 345
+gold cells and is unambiguous.
+
 ## What's still open
 
-- No formal eval harness (NDCG/AP against real graded relevance) — only ad
-  hoc recall checks against `dev-topics-all-docs.jsonl`'s known-relevant
-  docs, run directly against `docs.db` to avoid walking the API day-by-day
-  during iteration.
-- Gate thresholds need a real calibration pass once an eval harness exists.
-- New-question proposal (beyond the topic's predefined list) is unimplemented
-  — flagged as a deliberate v1 scope cut in the original plan, revisit with
-  LLM support.
-- The LLM-judging tier (reserved budget, not yet built) is the most likely
-  next lever, specifically for the entity-biography ambiguity described
-  above that neither retrieval signal resolves well on its own.
+- Real calibration of the gate against the eval harness — the clear next
+  step (recall is 1.1%; huge headroom before over-reporting is even a risk,
+  since 345 gold cells is a tiny fraction of ~26,000 possible
+  question-days).
+- Decouple/soften the novelty-memory suppression that silences the system
+  after ~day 270.
+- Formal graded (0/1/5/10) metrics — the harness uses a binary proxy; good
+  enough for relative decisions, not a substitute for the official metric.
+- New-question proposal and the LLM-judging tier remain deferred — and are
+  now clearly *lower* priority than fixing recall, since they don't address
+  the dominant failure.
