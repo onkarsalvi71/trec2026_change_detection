@@ -225,14 +225,14 @@ gold cells and is unambiguous.
 
 ## What's still open
 
-- ~~Real calibration of the gate~~ / ~~decouple novelty suppression~~ —
-  **diagnosis complete, see [`recall-diagnosis.md`](recall-diagnosis.md)**:
-  controlled variant runs + a full offline gate-frontier sweep confirmed
-  novelty-as-gate-multiplier as the root cause (1.1% → 85.1% recall from
-  decoupling alone; retrieval ceiling is 100% so ranking is not a
-  problem). Recommended fix: remove novelty from the gate (repurpose for
-  ordering), gates 24/0.55 primary with 18/0.55 as a recall-heavy hedge
-  run. Fix not yet applied.
+- ~~Real calibration of the gate / decouple novelty suppression~~ —
+  **DONE + VERIFIED, see [`recall-diagnosis.md`](recall-diagnosis.md)**:
+  novelty decoupled from the gate (now `gating.gate_score`), gates 24/0.55.
+  Measured full-run doc recall **1.1% → 69.5%**, question recall 1.2% →
+  67.0%, AP 0.007 → 0.561, 0 ranking misses, real-server fidelity PASS.
+  18/0.55 (85.1%) available as a recall-heavy hedge run.
+- Question *ordering* quality (novelty's new home) is now the next
+  measurable lever — the official metric scores question ranking too.
 - Formal graded (0/1/5/10) metrics — the harness uses a binary proxy; good
   enough for relative decisions, not a substitute for the official metric.
 - New-question proposal and the LLM-judging tier remain deferred — and are

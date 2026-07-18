@@ -15,10 +15,11 @@ from ranker.scoring import score_topic_day
 RUN_DESCRIPTION = (
     "Hybrid retrieval: BM25 (local per-day term frequency, global "
     "cumulative idf/avgdl across all days seen so far) + dense cosine "
-    "similarity (model2vec static embeddings), combined via reciprocal "
-    "rank fusion. Per-question relevance gating on fixed BM25/cosine "
-    "score thresholds, discounted by novelty vs. a per-topic memory of "
-    "previously-reported docs. No LLM calls."
+    "similarity (model2vec potion-base-8M static embeddings), combined via "
+    "reciprocal rank fusion. Per-question relevance gating on fixed "
+    "BM25/cosine score thresholds (novelty-free); a per-topic novelty "
+    "memory orders gate-passing questions but does not gate them. No LLM "
+    "calls."
 )
 
 

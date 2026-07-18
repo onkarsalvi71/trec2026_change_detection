@@ -12,18 +12,32 @@ class QuestionSignal:
     novelty_factor: float  # see ranker.memory; 1.0 if nothing to compare against
 
 
-def relevance_score(sig: QuestionSignal) -> float:
-    """OR (not AND/average) between modalities -- a strong hit on either
-    axis alone justifies reporting; a weak match on one shouldn't be
-    diluted by the other."""
+def gate_score(sig: QuestionSignal) -> float:
+    """The report/no-report signal. OR (not AND/average) between modalities
+    -- a strong hit on either axis alone justifies reporting; a weak match
+    on one shouldn't be diluted by the other.
+
+    Deliberately NOVELTY-FREE. Folding novelty in here (as v1 did) was the
+    root cause of v1's 1.1% recall: as topic memory filled, novelty_factor
+    bottomed out and dragged every question below the gate, silencing the
+    system entirely after ~day 270. See docs/recall-diagnosis.md."""
     bm25_top = max(sig.bm25_scores.values(), default=0.0)
     dense_top = max(sig.dense_scores.values(), default=0.0)
-    base = max(bm25_top / BM25_SCORE_GATE, dense_top / DENSE_COS_GATE)
-    return base * sig.novelty_factor
+    return max(bm25_top / BM25_SCORE_GATE, dense_top / DENSE_COS_GATE)
+
+
+def relevance_score(sig: QuestionSignal) -> float:
+    """Ordering signal for gate-passing questions only (see rank_questions).
+    Novelty stays here -- as a tie-break-ish reorder among questions we're
+    already reporting, it can only reorder, never silence, so it keeps the
+    change-detection intent (fresher questions rank higher) without the
+    gating harm. This use is not yet measured against question-ranking
+    quality; revisit per docs/recall-diagnosis.md next steps."""
+    return gate_score(sig) * sig.novelty_factor
 
 
 def passes_gate(sig: QuestionSignal) -> bool:
-    return relevance_score(sig) >= RELEVANCE_GATE_THRESHOLD
+    return gate_score(sig) >= RELEVANCE_GATE_THRESHOLD
 
 
 def is_high_confidence(sig: QuestionSignal) -> bool:

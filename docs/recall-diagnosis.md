@@ -99,22 +99,41 @@ Gate frontier (novelty off, from the score dump; doc recall / volume%):
    the dense gate above 0.55**; adjust the BM25 gate to trade recall
    against volume.
 
-## Recommendation
+## Recommendation — APPLIED + VERIFIED
 
-1. **Decouple novelty from the gate** (code change in
-   `ranker/scoring.py`/`gating.py`): remove `novelty_factor` from
-   `relevance_score`. Keep `TopicMemory` and the novelty computation, but
-   repurpose them for *ordering/annotation* (e.g. question ranking
-   tie-breaks, or down-ranking repeat docs within a reported cell's
-   ranking) — never as a report/no-report multiplier.
-2. **Operating point**: gates **24 / 0.55** (69.5% doc recall at 28%
-   volume) as the balanced primary. If a second run submission is
-   available (TREC typically allows several per team), submit **18 /
-   0.55** (85.1% at 44%) as a recall-heavy hedge — see the caveat below on
-   why the right point is genuinely unknowable from our side.
-3. Keep everything else unchanged — fusion, per-question top-100,
-   memory-write rules (`is_high_confidence`) can stay as-is since memory
-   no longer influences gating.
+Implemented in `ranker/gating.py` (split `gate_score`, novelty-free, from
+`relevance_score`, which keeps novelty for question ordering only) and
+`ranker/config.py` (`BM25_SCORE_GATE` 18 → 24). Measured full-run result
+(`ranker/eval.py --compare v1-full.jsonl`):
+
+| metric | v1 | v2 (applied) |
+|---|---|---|
+| doc recall@100 (micro) | 1.1% | **69.5%** |
+| doc recall (macro) | 1.1% | 73.1% |
+| question recall | 1.2% | 67.0% |
+| AP@100 | 0.007 | 0.561 |
+| nDCG@100 | 0.008 | 0.591 |
+| gating misses | 373 | 115 |
+| ranking misses | 0 | 0 |
+| qid-days reported | 42 | 7,286 (28% volume) |
+
+The measured 69.5% / 7,286 qid-days matches the offline frontier's
+prediction (69.5% / ~7,289) exactly — confirming no memory leaks into
+gating and no bug in the `gate_score`/`passes_gate` split. Real-server
+fidelity re-confirmed under the new code (60-day `run.py` vs `offline_run.py`:
+identical cells and rankings). `v1-full.jsonl` is retained locally as the
+`--compare` baseline.
+
+1. **Decouple novelty from the gate** — done. `gate_score` is novelty-free;
+   `relevance_score = gate_score * novelty_factor` now only orders
+   gate-passing questions (can reorder, never silence).
+2. **Operating point**: gates **24 / 0.55** shipped as the balanced
+   primary. **18 / 0.55** (85.1% at 44% volume) remains available as a
+   recall-heavy hedge for a second submission — see the caveat below on why
+   the right point is genuinely unknowable from our side.
+3. Everything else unchanged — fusion, per-question top-100, memory-write
+   rules (`is_high_confidence`) stay as-is since memory no longer influences
+   gating.
 
 ### Why the operating point is a judgment call, stated honestly
 
@@ -128,11 +147,10 @@ worlds — hence the hedge recommendation rather than false precision.
 
 ## Next steps
 
-1. Apply the decoupling change + 24/0.55 defaults; document in
-   `config.py` with a pointer here.
-2. Confirm with a full variant run + `ranker/eval.py --compare` against
-   `v1-full.jsonl`, and a short real-server spot check (same fidelity
-   pattern as before).
+1. ~~Apply the decoupling change + 24/0.55 defaults~~ — **done + verified**
+   (see table above).
+2. ~~Confirm with a full run eval-compare + real-server spot check~~ —
+   **done** (69.5% recall, fidelity PASS).
 3. Revisit question *ordering* (novelty's new home) — with gating fixed,
    `question_rank` quality becomes the next measurable lever since the
    official metric scores question ranking too.
